@@ -32,7 +32,7 @@ def api_signup_view(request):
     """Handles new user registration."""
     serializer = SignupSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    user = serializer.save()
+    user = cast(ProjectUser, serializer.save())
     return Response(
         {
             'message': 'Account created successfully! Please log in.',
