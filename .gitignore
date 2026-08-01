@@ -1,0 +1,32 @@
+# Local environment files
+.env
+.env.*
+!.env.example
+
+ecomonitor/.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+ecomonitor/.venv/
+
+# Django and local data
+db.sqlite3
+ecomonitor/db.sqlite3
+celerybeat-schedule
+ecomonitor/celerybeat-schedule
+dump.rdb
+ecomonitor/dump.rdb
+
+# Editor and OS files
+.vscode/
+.DS_Store
