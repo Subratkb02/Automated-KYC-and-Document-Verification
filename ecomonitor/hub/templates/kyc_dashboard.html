@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EcoMonitor - Portal</title>
+    <style>
+        :root {
+            --primary: #4f46e5;
+            --primary-hover: #4338ca;
+            --bg-gradient: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+            --card-bg: #ffffff;
+            --text-main: #1e293b;
+            --text-muted: #64748b;
+            --border: #cbd5e1;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background: var(--bg-gradient);
+            color: var(--text-main);
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 550px;
+            background: var(--card-bg);
+            padding: 35px;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+        }
+
+        .brand-header {
+            text-align: center;
+            margin-bottom: 25px;
+        }
+
+        .brand-header h2 {
+            margin: 0;
+            font-size: 26px;
+            font-weight: 700;
+            color: var(--primary);
+        }
+
+        .brand-header p {
+            margin: 5px 0 0;
+            font-size: 14px;
+            color: var(--text-muted);
+        }
+
+        .tabs {
+            display: flex;
+            background: #f1f5f9;
+            border-radius: 8px;
+            padding: 4px;
+            margin-bottom: 25px;
+        }
+
+        .tab-btn {
+            flex: 1;
+            background: transparent;
+            border: none;
+            padding: 10px;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-muted);
+            cursor: pointer;
+            border-radius: 6px;
+            transition: all 0.2s ease;
+        }
+
+        .tab-btn.active {
+            background: white;
+            color: var(--primary);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        label {
+            display: block;
+            font-size: 13px;
+            font-weight: 600;
+            margin-bottom: 6px;
+            color: var(--text-main);
+        }
+
+        input, select {
+            width: 100%;
+            padding: 11px 14px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font-size: 14px;
+            box-sizing: border-box;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        input:focus, select:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15);
+        }
+
+        .action-btn {
+            width: 100%;
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 12px;
+            border-radius: 8px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+            margin-top: 5px;
+        }
+
+        .action-btn:hover {
+            background: var(--primary-hover);
+        }
+
+        .logout-btn {
+            background: #ef4444;
+            margin-top: 20px;
+        }
+        .logout-btn:hover {
+            background: #dc2626;
+        }
+
+        .panel {
+            display: none;
+        }
+
+        .panel.active {
+            display: block;
+        }
+
+        .alert {
+            margin-top: 15px;
+            padding: 10px 14px;
+            border-radius: 6px;
+            font-size: 13px;
+            display: none;
+        }
+
+        .alert.error {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #f87171;
+            display: block;
+        }
+
+        .alert.success {
+            background: #dcfce7;
+            color: #166534;
+            border: 1px solid #4ade80;
+            display: block;
+        }
+
+        #status-box {
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            padding: 14px;
+            border-radius: 8px;
+            margin-top: 15px;
+            font-family: monospace;
+            font-size: 13px;
+            white-space: pre-wrap;
+            max-height: 180px;
+            overflow-y: auto;
+        }
+
+        .section-divider {
+            margin-top: 25px;
+            padding-top: 20px;
+            border-top: 1px solid #e2e8f0;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="brand-header">
+        <h2>EcoMonitor</h2>
+        <p>Enterprise Verification Portal</p>
+    </div>
+
+    <!-- AUTHENTICATION VIEW (Shown if not logged in) -->
+    <div id="auth-view" class="panel">
+        <div class="tabs">
+            <button class="tab-btn active" onclick="switchAuthTab('login')">Sign In</button>
+            <button class="tab-btn" onclick="switchAuthTab('signup')">Sign Up</button>
+        </div>
+
+        <!-- Login Form -->
+        <div id="login-form" class="auth-form">
+            <div class="form-group">
+                <label>Username</label>
+                <input type="text" id="login-username" placeholder="Enter username">
+            </div>
+            <div class="form-group">
+                <label>Password</label>
+                <input type="password" id="login-password" placeholder="••••••••">
+            </div>
+            <button class="action-btn" onclick="handleLogin()">Sign In</button>
+            <div id="login-alert" class="alert"></div>
+        </div>
+
+        <!-- Signup Form -->
+        <div id="signup-form" class="auth-form" style="display: none;">
+            <div class="form-group">
+                <label>Choose Username</label>
+                <input type="text" id="signup-username" placeholder="Choose username">
+            </div>
+            <div class="form-group">
+                <label>Email Address</label>
+                <input type="email" id="signup-email" placeholder="name@example.com">
+            </div>
+            <div class="form-group">
+                <label>Password (min 6 chars)</label>
+                <input type="password" id="signup-password" placeholder="••••••••">
+            </div>
+            <button class="action-btn" onclick="handleSignup()">Create Account</button>
+            <div id="signup-alert" class="alert"></div>
+        </div>
+    </div>
+
+    <!-- DASHBOARD VIEW (Shown if logged in) -->
+    <div id="dashboard-view" class="panel">
+        <h3 style="margin-top: 0; color: var(--text-main);">KYC Document Verification</h3>
+        <div class="form-group">
+            <label>Document Type</label>
+            <select id="docType">
+                <option value="passport">Passport</option>
+                <option value="drivers_license">Driver's License</option>
+                <option value="utility_bill">Utility Bill</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label>Document Number</label>
+            <input type="text" id="docNumber" placeholder="e.g. A12345678 (End in 999 to test failure)">
+        </div>
+        <div class="form-group">
+            <label>Image URL</label>
+            <input type="text" id="imgUrl" value="https://storage.example.com/docs/sample.jpg">
+        </div>
+        <button class="action-btn" onclick="triggerKYC()">Upload & Verify Document</button>
+
+        <div class="section-divider">
+            <label style="font-weight: 700;">Live Execution Status</label>
+            <div id="status-box">Awaiting submission...</div>
+        </div>
+
+        <button class="action-btn logout-btn" onclick="handleLogout()">Sign Out</button>
+    </div>
+</div>
+
+<script>
+    let accessToken = localStorage.getItem("access_token") || "";
+
+    function checkAuthState() {
+        if (accessToken) {
+            document.getElementById('auth-view').classList.remove('active');
+            document.getElementById('dashboard-view').classList.add('active');
+        } else {
+            document.getElementById('dashboard-view').classList.remove('active');
+            document.getElementById('auth-view').classList.add('active');
+        }
+    }
+
+    function switchAuthTab(tab) {
+        const loginTab = document.querySelectorAll('.tab-btn')[0];
+        const signupTab = document.querySelectorAll('.tab-btn')[1];
+        const loginForm = document.getElementById('login-form');
+        const signupForm = document.getElementById('signup-form');
+
+        if (tab === 'login') {
+            loginTab.classList.add('active');
+            signupTab.classList.remove('active');
+            loginForm.style.display = 'block';
+            signupForm.style.display = 'none';
+        } else {
+            signupTab.classList.add('active');
+            loginTab.classList.remove('active');
+            signupForm.style.display = 'block';
+            loginForm.style.display = 'none';
+        }
+    }
+
+    async function handleLogin() {
+        const username = document.getElementById('login-username').value.trim();
+        const password = document.getElementById('login-password').value;
+        const alertBox = document.getElementById('login-alert');
+        alertBox.className = 'alert';
+
+        try {
+            const response = await fetch('/api/token/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password })
+            });
+            const data = await response.json();
+
+            if (response.ok) {
+                accessToken = data.access;
+                localStorage.setItem('access_token', accessToken);
+                checkAuthState();
+            } else {
+                alertBox.innerText = data.detail || JSON.stringify(data);
+                alertBox.classList.add('error');
+            }
+        } catch (err) {
+            alertBox.innerText = "Network error connecting to server.";
+            alertBox.classList.add('error');
+        }
+    }
+
+    async function handleSignup() {
+        const username = document.getElementById('signup-username').value.trim();
+        const email = document.getElementById('signup-email').value.trim();
+        const password = document.getElementById('signup-password').value;
+        const alertBox = document.getElementById('signup-alert');
+        alertBox.className = 'alert';
+
+        try {
+            const response = await fetch('/api/signup/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, email, password })
+            });
+            const data = await response.json();
+
+            if (response.ok) {
+                alertBox.innerText = data.message;
+                alertBox.classList.add('success');
+                setTimeout(() => { switchAuthTab('login'); }, 1500);
+            } else {
+                alertBox.innerText = JSON.stringify(data);
+                alertBox.classList.add('error');
+            }
+        } catch (err) {
+            alertBox.innerText = "Network error connecting to server.";
+            alertBox.classList.add('error');
+        }
+    }
+
+    function handleLogout() {
+        localStorage.removeItem('access_token');
+        accessToken = "";
+        checkAuthState();
+    }
+
+    async function triggerKYC() {
+        const document_type = document.getElementById("docType").value;
+        const document_number = document.getElementById("docNumber").value;
+        const image_url = document.getElementById("imgUrl").value;
+        const statusBox = document.getElementById("status-box");
+
+        statusBox.innerText = "Queueing verification task...";
+
+        try {
+            const response = await fetch('/kyc/verify/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${accessToken}`
+                },
+                body: JSON.stringify({ document_type, document_number, image_url })
+            });
+
+            const data = await response.json();
+            if (response.ok) {
+                statusBox.innerText = `Task queued! Task ID: ${data.task_id}\nPolling status...`;
+                pollTaskStatus(data.task_id);
+            } else {
+                statusBox.innerText = "Error: " + JSON.stringify(data);
+            }
+        } catch (err) {
+            statusBox.innerText = "Connection error while triggering KYC.";
+        }
+    }
+
+    function pollTaskStatus(taskId) {
+        const statusBox = document.getElementById("status-box");
+        const interval = setInterval(async () => {
+            try {
+                const response = await fetch(`/tasks/status/?ids=${taskId}`, {
+                    headers: { 'Authorization': `Bearer ${accessToken}` }
+                });
+                const data = await response.json();
+                
+                if (response.ok && data.tasks && data.tasks.length > 0) {
+                    const task = data.tasks[0];
+                    statusBox.innerText = `Task ID: ${task.id}\nStatus: ${task.status}\n\nResult Data:\n${JSON.stringify(task.result_data, null, 2)}`;
+
+                    if (task.status === "Completed" || task.status === "Failed") {
+                        clearInterval(interval);
+                    }
+                }
+            } catch (err) {
+                console.error("Polling error", err);
+            }
+        }, 2000);
+    }
+
+    // Initialize state on load
+    checkAuthState();
+</script>
+
+</body>
+</html>
