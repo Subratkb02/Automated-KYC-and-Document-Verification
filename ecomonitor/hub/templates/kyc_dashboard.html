@@ -368,7 +368,7 @@
         statusBox.innerText = "Queueing verification task...";
 
         try {
-            const response = await fetch('/kyc/verify/', {
+            const response = await fetch('/api/kyc/verify/', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -393,7 +393,7 @@
         const statusBox = document.getElementById("status-box");
         const interval = setInterval(async () => {
             try {
-                const response = await fetch(`/tasks/status/?ids=${taskId}`, {
+                const response = await fetch(`/api/tasks/status/?ids=${taskId}`, {
                     headers: { 'Authorization': `Bearer ${accessToken}` }
                 });
                 const data = await response.json();

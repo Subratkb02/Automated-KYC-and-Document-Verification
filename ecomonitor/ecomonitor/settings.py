@@ -20,14 +20,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BASE_DIR.parent
 
 
-SECRET_KEY = os.environ.get('SECRET_KEY', 'your-default-dev-secret-key')
-DEBUG = os.environ.get('DEBUG', 'False') == 'True'
-ALLOWED_HOSTS = ['*']
-
-def load_env_file(path: Path) -> None:
+def parse_env_file(path: Path) -> dict[str, str]:
+    """Parse a dotenv file into a key/value dictionary without mutating process state."""
     if not path.exists():
-        return
+        return {}
 
+    parsed: dict[str, str] = {}
     with path.open(encoding='utf-8') as env_file:
         for raw_line in env_file:
             line = raw_line.strip()
@@ -41,16 +39,18 @@ def load_env_file(path: Path) -> None:
             key, value = line.split('=', 1)
             key = key.strip()
             value = value.strip()
-            if not key or key in os.environ:
+            if not key or key in parsed:
                 continue
             if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
                 value = value[1:-1]
 
-            os.environ[key] = value
+            parsed[key] = value
+    return parsed
 
 
 for env_path in (PROJECT_ROOT / '.env', BASE_DIR / '.env'):
-    load_env_file(env_path)
+    for key, value in parse_env_file(env_path).items():
+        os.environ.setdefault(key, value)
 
 
 # Quick-start development settings - unsuitable for production
@@ -143,6 +143,12 @@ SIMPLE_JWT = {
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
+
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': ('rest_framework_simplejwt.authentication.JWTAuthentication',),
+    'DEFAULT_PERMISSION_CLASSES': ('rest_framework.permissions.IsAuthenticated',),
+}
+
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
 
@@ -181,10 +187,8 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 STATIC_URL = 'static/'
 
-CELERY_BROKER_URL = 'redis://localhost:6379/0'
-CELERY_RESULT_BACKEND = 'redis://localhost:6379/0'
-CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', CELERY_BROKER_URL)
-CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', CELERY_RESULT_BACKEND)
+CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://localhost:6379/0')
+CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', 'redis://localhost:6379/0')
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'

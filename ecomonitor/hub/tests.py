@@ -1,4 +1,6 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from asgiref.sync import async_to_sync
@@ -8,8 +10,18 @@ from django.utils import timezone
 from rest_framework.test import APITransactionTestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
+from ecomonitor.settings import parse_env_file
 from .celery_tasks import purge_completed_tasks
+from .kyc import KYCDocument, evaluate_kyc_document, submit_kyc_verification
 from .models import AuditLog, ProjectUser, Task
+from .task_execution import InMemoryTaskDispatcher, run_heavy_task, run_kyc_verification
+from .task_lifecycle import (
+    InvalidTaskTransitionError,
+    TaskNotFoundError,
+    create_task,
+    list_user_tasks,
+    transition_status,
+)
 
 
 class TaskModelAndApiTests(APITransactionTestCase):
@@ -74,7 +86,7 @@ class TaskModelAndApiTests(APITransactionTestCase):
         response = self.client.get(reverse('task_detail', args=[task.id]))
         self.assertEqual(response.status_code, 404)
 
-    @patch('hub.views.process_heavy_task.delay')
+    @patch('hub.celery_tasks.process_heavy_task.delay')
     def test_trigger_queues_a_pending_task(self, mocked_delay):
         response = self.client.post(
             reverse('trigger_task'), {'title': 'Generated report'}, content_type='application/json'
@@ -116,3 +128,119 @@ class TaskModelAndApiTests(APITransactionTestCase):
         self.assertFalse(Task.objects.filter(id=old_completed.id).exists())
         self.assertTrue(Task.objects.filter(id=recent_completed.id).exists())
         self.assertTrue(Task.objects.filter(id=old_pending.id).exists())
+
+
+class TaskLifecycleTests(APITransactionTestCase):
+    def setUp(self):
+        self.user = ProjectUser.objects.create_user(
+            username='lifecycle-user', password='secure-test-password'
+        )
+
+    def test_create_and_forward_transitions_record_audit_logs(self):
+        task = create_task(user=self.user, title='Generate report')
+        self.assertEqual(task.status, 'Pending')
+
+        processing = transition_status(task.id, 'Processing')
+        self.assertEqual(processing.status, 'Processing')
+
+        # Same-status call is a no-op and does not append a duplicate AuditLog
+        same = transition_status(task.id, 'Processing')
+        self.assertEqual(same.status, 'Processing')
+
+        completed = transition_status(task.id, 'Completed', result_data={'ok': True})
+        self.assertEqual(completed.status, 'Completed')
+        self.assertEqual(completed.result_data, {'ok': True})
+
+        logs = list(AuditLog.objects.filter(task=task).order_by('id').values_list('previous_status', 'new_status'))
+        self.assertEqual(
+            logs,
+            [
+                (None, 'Pending'),
+                ('Pending', 'Processing'),
+                ('Processing', 'Completed'),
+            ],
+        )
+
+    def test_invalid_transition_and_missing_task_raise_domain_errors(self):
+        task = create_task(user=self.user, title='Report')
+        with self.assertRaises(InvalidTaskTransitionError):
+            transition_status(task.id, 'Completed')
+
+        transition_status(task.id, 'Processing')
+        transition_status(task.id, 'Completed')
+        with self.assertRaises(InvalidTaskTransitionError):
+            transition_status(task.id, 'Pending')
+
+        with self.assertRaises(TaskNotFoundError):
+            transition_status(999999, 'Processing')
+
+    def test_list_user_tasks_scopes_by_user_and_ids(self):
+        first = create_task(user=self.user, title='First')
+        second = create_task(user=self.user, title='Second')
+        other = ProjectUser.objects.create_user(username='other', password='pw')
+        create_task(user=other, title='Other')
+
+        all_mine = list_user_tasks(self.user)
+        self.assertEqual([t['id'] for t in all_mine], [first.id, second.id])
+
+        filtered = list_user_tasks(self.user, task_ids=[second.id])
+        self.assertEqual([t['id'] for t in filtered], [second.id])
+
+
+class TaskExecutionAndKYCTests(APITransactionTestCase):
+    def setUp(self):
+        self.user = ProjectUser.objects.create_user(
+            username='kyc-user', first_name='Ada', last_name='Lovelace', password='pw'
+        )
+        self.fixed_now = datetime(2026, 11, 28, 12, 0, tzinfo=dt_timezone.utc)
+
+    def test_run_heavy_task_executes_with_injected_sleep_and_clock(self):
+        task = create_task(user=self.user, title='Heavy job')
+        slept: list[float] = []
+
+        message = run_heavy_task(task.id, sleep=slept.append, now=lambda: self.fixed_now)
+
+        task.refresh_from_db()
+        self.assertEqual(slept, [10])
+        self.assertEqual(task.status, 'Completed')
+        self.assertEqual(task.result_data['processed_at'], self.fixed_now.isoformat())
+        self.assertIn('finished processing', message)
+        self.assertEqual(run_heavy_task(999999, sleep=slept.append), 'Task 999999 not found.')
+
+    def test_submit_and_run_kyc_verification_with_in_memory_dispatcher(self):
+        dispatcher = InMemoryTaskDispatcher()
+        valid_doc = KYCDocument(
+            document_type='passport',
+            document_number='P12345',
+            image_url='https://example.com/p.png',
+        )
+        task = submit_kyc_verification(self.user, valid_doc, dispatcher=dispatcher)
+        self.assertEqual(task.title, 'KYC Verification - Passport')
+        self.assertEqual(dispatcher.kyc_verifications, [(task.id, valid_doc)])
+
+        slept: list[float] = []
+        run_kyc_verification(task.id, valid_doc, sleep=slept.append, now=lambda: self.fixed_now)
+        task.refresh_from_db()
+        self.assertEqual(slept, [5])
+        self.assertEqual(task.status, 'Completed')
+        self.assertTrue(task.result_data['verified'])
+        self.assertEqual(task.result_data['confidence_score'], 0.98)
+        self.assertEqual(task.result_data['matched_name'], 'Ada Lovelace')
+
+        rejected = evaluate_kyc_document(
+            {'document_type': 'passport', 'document_number': 'X999', 'image_url': 'https://example.com/r.png'},
+            user=self.user,
+            now=lambda: self.fixed_now,
+        )
+        self.assertFalse(rejected['verified'])
+        self.assertEqual(rejected['confidence_score'], 0.45)
+
+    def test_parse_env_file_is_pure_and_handles_quotes_and_exports(self):
+        with TemporaryDirectory() as tmpdir:
+            env_file = Path(tmpdir) / '.env'
+            env_file.write_text(
+                "# comment\nexport FOO='bar'\nBAZ=\"qux\"\nFOO=ignored\n",
+                encoding='utf-8',
+            )
+            self.assertEqual(parse_env_file(env_file), {'FOO': 'bar', 'BAZ': 'qux'})
+            self.assertEqual(parse_env_file(Path(tmpdir) / 'missing.env'), {})
