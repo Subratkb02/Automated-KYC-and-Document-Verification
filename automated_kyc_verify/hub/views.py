@@ -8,7 +8,8 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 
-from .kyc import KYCDocument, submit_kyc_verification
+from .kyc import KYCStateError, start_aadhaar_kyc, submit_aadhaar_otp
+from .kyc_providers import VerificationError
 from .models import Task, ProjectUser
 from .task_execution import CeleryTaskDispatcher
 from .task_lifecycle import (
@@ -18,7 +19,8 @@ from .task_lifecycle import (
     transition_status,
 )
 from .serializers import (
-    KYCTaskCreateSerializer,
+    AadhaarKYCStartSerializer,
+    AadhaarOTPSerializer,
     SignupSerializer,
     TaskCreateSerializer,
     TaskSerializer,
@@ -104,23 +106,47 @@ def trigger_task(request):
 
 
 @api_view(['POST'])
-def trigger_kyc_verification(request):
-    """Triggers an asynchronous KYC document verification task."""
-    serializer = KYCTaskCreateSerializer(data=request.data)
+def start_aadhaar_kyc_view(request):
+    """Step 1: upload the Aadhaar document and have UIDAI send an OTP to the linked mobile."""
+    serializer = AadhaarKYCStartSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    document = KYCDocument.from_payload(cast(dict[str, Any], serializer.validated_data))
-    task = submit_kyc_verification(
-        request.user,
-        document,
-        dispatcher=CeleryTaskDispatcher(),
-    )
+    data = cast(dict[str, Any], serializer.validated_data)
+    try:
+        task = start_aadhaar_kyc(
+            request.user,
+            aadhaar_number=data['aadhaar_number'],
+            full_name=data['full_name'],
+            document=data['document'],
+        )
+    except VerificationError as exc:
+        return Response({'detail': str(exc)}, status=502)
     return Response(
         {
-            'message': 'KYC verification task queued successfully.',
+            'message': 'OTP sent to the mobile number linked with this Aadhaar.',
             'task_id': task.pk,
             'status': task.status,
         },
         status=201,
+    )
+
+
+@api_view(['POST'])
+def submit_aadhaar_otp_view(request):
+    """Step 2: submit the OTP; verification against UIDAI runs in the background."""
+    serializer = AadhaarOTPSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = cast(dict[str, Any], serializer.validated_data)
+    try:
+        task = submit_aadhaar_otp(
+            request.user, data['task_id'], data['otp'], dispatcher=CeleryTaskDispatcher()
+        )
+    except Task.DoesNotExist:
+        return Response({'detail': 'KYC task not found.'}, status=404)
+    except KYCStateError as exc:
+        return Response({'detail': str(exc)}, status=409)
+    return Response(
+        {'message': 'OTP submitted, verifying.', 'task_id': task.pk, 'status': task.status},
+        status=202,
     )
 
 

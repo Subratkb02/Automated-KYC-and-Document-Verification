@@ -20,6 +20,21 @@ class Task(models.Model):
     def __str__(self):
         return f"Task {self.id}: {self.title} ({self.status})"
 
+class KYCSubmission(models.Model):
+    """An Aadhaar document uploaded for online verification. Only the last 4 digits are kept."""
+
+    task = models.OneToOneField(Task, on_delete=models.CASCADE, related_name='kyc')
+    document = models.FileField(upload_to='kyc/%Y/%m/')
+    aadhaar_last4 = models.CharField(max_length=4)
+    full_name = models.CharField(max_length=150)
+    provider = models.CharField(max_length=30)
+    provider_reference = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"KYC {self.id}: XXXX{self.aadhaar_last4} ({self.full_name})"
+
+
 class AuditLog(models.Model):
     task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name='logs')
     previous_status = models.CharField(max_length=20, null=True, blank=True)

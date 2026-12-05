@@ -10,11 +10,10 @@ from django.utils import timezone
 from rest_framework.test import APITransactionTestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
-from ecomonitor.settings import parse_env_file
+from automated_kyc_verify.settings import parse_env_file
 from .celery_tasks import purge_completed_tasks
-from .kyc import KYCDocument, evaluate_kyc_document, submit_kyc_verification
 from .models import AuditLog, ProjectUser, Task
-from .task_execution import InMemoryTaskDispatcher, run_heavy_task, run_kyc_verification
+from .task_execution import run_heavy_task
 from .task_lifecycle import (
     InvalidTaskTransitionError,
     TaskNotFoundError,
@@ -206,34 +205,6 @@ class TaskExecutionAndKYCTests(APITransactionTestCase):
         self.assertEqual(task.result_data['processed_at'], self.fixed_now.isoformat())
         self.assertIn('finished processing', message)
         self.assertEqual(run_heavy_task(999999, sleep=slept.append), 'Task 999999 not found.')
-
-    def test_submit_and_run_kyc_verification_with_in_memory_dispatcher(self):
-        dispatcher = InMemoryTaskDispatcher()
-        valid_doc = KYCDocument(
-            document_type='passport',
-            document_number='P12345',
-            image_url='https://example.com/p.png',
-        )
-        task = submit_kyc_verification(self.user, valid_doc, dispatcher=dispatcher)
-        self.assertEqual(task.title, 'KYC Verification - Passport')
-        self.assertEqual(dispatcher.kyc_verifications, [(task.id, valid_doc)])
-
-        slept: list[float] = []
-        run_kyc_verification(task.id, valid_doc, sleep=slept.append, now=lambda: self.fixed_now)
-        task.refresh_from_db()
-        self.assertEqual(slept, [5])
-        self.assertEqual(task.status, 'Completed')
-        self.assertTrue(task.result_data['verified'])
-        self.assertEqual(task.result_data['confidence_score'], 0.98)
-        self.assertEqual(task.result_data['matched_name'], 'Ada Lovelace')
-
-        rejected = evaluate_kyc_document(
-            {'document_type': 'passport', 'document_number': 'X999', 'image_url': 'https://example.com/r.png'},
-            user=self.user,
-            now=lambda: self.fixed_now,
-        )
-        self.assertFalse(rejected['verified'])
-        self.assertEqual(rejected['confidence_score'], 0.45)
 
     def test_parse_env_file_is_pure_and_handles_quotes_and_exports(self):
         with TemporaryDirectory() as tmpdir:

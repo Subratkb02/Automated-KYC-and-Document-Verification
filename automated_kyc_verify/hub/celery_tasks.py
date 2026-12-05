@@ -10,8 +10,8 @@ def process_heavy_task(task_id):
 
 
 @shared_task
-def process_kyc_verification(task_id, document_data):
-    return run_kyc_verification(task_id, document_data)
+def process_kyc_verification(task_id, otp):
+    return run_kyc_verification(task_id, otp)
 
 
 @shared_task

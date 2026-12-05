@@ -3,7 +3,7 @@
 .env.*
 !.env.example
 
-ecomonitor/.env
+automated_kyc_verify/.env
 
 # Python
 __pycache__/
@@ -17,16 +17,21 @@ __pycache__/
 
 # Virtual environments
 .venv/
-ecomonitor/.venv/
+automated_kyc_verify/.venv/
 
 # Django and local data
 db.sqlite3
-ecomonitor/db.sqlite3
+automated_kyc_verify/db.sqlite3
 celerybeat-schedule
-ecomonitor/celerybeat-schedule
+automated_kyc_verify/celerybeat-schedule
 dump.rdb
-ecomonitor/dump.rdb
+automated_kyc_verify/dump.rdb
 
 # Editor and OS files
 .vscode/
 .DS_Store
+
+# Runtime files from bin/start.sh and uploaded KYC documents
+run/
+logs/
+media/

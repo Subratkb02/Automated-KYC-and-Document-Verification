@@ -1,5 +1,5 @@
 """
-ASGI config for ecomonitor project.
+ASGI config for automated_kyc_verify project.
 
 It exposes the ASGI callable as a module-level variable named ``application``.
 
@@ -11,6 +11,6 @@ import os
 
 from django.core.asgi import get_asgi_application
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ecomonitor.settings')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'automated_kyc_verify.settings')
 
 application = get_asgi_application()

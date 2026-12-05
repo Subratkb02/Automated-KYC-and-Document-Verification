@@ -1,4 +1,4 @@
-"""URL configuration for ecomonitor."""
+"""URL configuration for automated_kyc_verify."""
 from django.contrib import admin
 from django.urls import path, include
 from hub.views import home_view

@@ -76,10 +76,15 @@ def transition_status(
 
 
 def purge_completed_tasks(*, older_than_hours: int = 24, now: Any = None) -> int:
-    """Delete completed tasks older than the retention window and return the count."""
+    """Delete completed non-KYC tasks older than the retention window and return the count.
+
+    KYC Tasks are verification records and are kept.
+    """
     cutoff = (now or timezone.now()) - timedelta(hours=older_than_hours)
-    count, _ = Task.objects.filter(status='Completed', created_at__lt=cutoff).delete()
-    return count
+    _, per_model = Task.objects.filter(
+        status='Completed', created_at__lt=cutoff, kyc__isnull=True
+    ).delete()
+    return per_model.get(Task._meta.label, 0)
 
 
 def list_user_tasks(

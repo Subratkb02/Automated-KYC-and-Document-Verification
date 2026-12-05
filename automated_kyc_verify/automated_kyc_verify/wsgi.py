@@ -1,5 +1,5 @@
 """
-WSGI config for ecomonitor project.
+WSGI config for automated_kyc_verify project.
 
 It exposes the WSGI callable as a module-level variable named ``application``.
 
@@ -11,6 +11,6 @@ import os
 
 from django.core.wsgi import get_wsgi_application
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ecomonitor.settings')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'automated_kyc_verify.settings')
 
 application = get_wsgi_application()

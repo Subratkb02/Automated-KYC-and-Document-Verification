@@ -3,7 +3,8 @@ from typing import Any, Callable, Protocol
 
 from django.utils import timezone
 
-from .kyc import KYCDocument, evaluate_kyc_document
+from .kyc import run_aadhaar_verification
+from .models import KYCSubmission
 from .task_lifecycle import TaskNotFoundError, transition_status
 
 
@@ -12,7 +13,7 @@ class TaskDispatcher(Protocol):
 
     def enqueue_heavy_task(self, task_id: int) -> None: ...
 
-    def enqueue_kyc_verification(self, task_id: int, document: KYCDocument) -> None: ...
+    def enqueue_kyc_verification(self, task_id: int, otp: str) -> None: ...
 
 
 class CeleryTaskDispatcher:
@@ -23,10 +24,10 @@ class CeleryTaskDispatcher:
 
         process_heavy_task.delay(task_id)
 
-    def enqueue_kyc_verification(self, task_id: int, document: KYCDocument) -> None:
+    def enqueue_kyc_verification(self, task_id: int, otp: str) -> None:
         from .celery_tasks import process_kyc_verification
 
-        process_kyc_verification.delay(task_id, document.to_payload())
+        process_kyc_verification.delay(task_id, otp)
 
 
 class InMemoryTaskDispatcher:
@@ -34,13 +35,13 @@ class InMemoryTaskDispatcher:
 
     def __init__(self) -> None:
         self.heavy_tasks: list[int] = []
-        self.kyc_verifications: list[tuple[int, KYCDocument]] = []
+        self.kyc_verifications: list[tuple[int, str]] = []
 
     def enqueue_heavy_task(self, task_id: int) -> None:
         self.heavy_tasks.append(task_id)
 
-    def enqueue_kyc_verification(self, task_id: int, document: KYCDocument) -> None:
-        self.kyc_verifications.append((task_id, document))
+    def enqueue_kyc_verification(self, task_id: int, otp: str) -> None:
+        self.kyc_verifications.append((task_id, otp))
 
 
 def run_heavy_task(
@@ -68,20 +69,10 @@ def run_heavy_task(
     return f"Task {task_id} finished processing."
 
 
-def run_kyc_verification(
-    task_id: int,
-    document: KYCDocument | dict[str, Any],
-    *,
-    sleep: Callable[[float], None] = time.sleep,
-    now: Callable[[], Any] = timezone.now,
-) -> str:
-    """Execute KYC verification behind injectable sleep and clock dependencies."""
+def run_kyc_verification(task_id: int, otp: str, **kwargs: Any) -> str:
+    """Execute the online Aadhaar OTP verification for a Processing KYC Task."""
     try:
-        task = transition_status(task_id, 'Processing')
-    except TaskNotFoundError:
+        result = run_aadhaar_verification(task_id, otp, **kwargs)
+    except KYCSubmission.DoesNotExist:
         return f"Task {task_id} not found."
-
-    sleep(5)
-    result_data = evaluate_kyc_document(document, user=task.user, now=now)
-    transition_status(task_id, 'Completed', result_data=result_data)
-    return f"KYC Task {task_id} completed with status verified={result_data['verified']}."
+    return f"KYC Task {task_id} completed with status verified={result['verified']}."

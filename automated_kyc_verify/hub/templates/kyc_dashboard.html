@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EcoMonitor - Portal</title>
+    <title>Automated KYC Verify - Portal</title>
     <style>
         :root {
             --primary: #4f46e5;
@@ -190,8 +190,8 @@
 
 <div class="container">
     <div class="brand-header">
-        <h2>EcoMonitor</h2>
-        <p>Enterprise Verification Portal</p>
+        <h2>Automated KYC Verify</h2>
+        <p>Aadhaar KYC Verification Portal</p>
     </div>
 
     <!-- AUTHENTICATION VIEW (Shown if not logged in) -->
@@ -236,24 +236,33 @@
 
     <!-- DASHBOARD VIEW (Shown if logged in) -->
     <div id="dashboard-view" class="panel">
-        <h3 style="margin-top: 0; color: var(--text-main);">KYC Document Verification</h3>
-        <div class="form-group">
-            <label>Document Type</label>
-            <select id="docType">
-                <option value="passport">Passport</option>
-                <option value="drivers_license">Driver's License</option>
-                <option value="utility_bill">Utility Bill</option>
-            </select>
+        <h3 style="margin-top: 0; color: var(--text-main);">Aadhaar KYC Verification</h3>
+
+        <div id="step-upload">
+            <div class="form-group">
+                <label>Full Name (as on Aadhaar)</label>
+                <input type="text" id="fullName" placeholder="e.g. Subrat Kumar Behera" autocomplete="name">
+            </div>
+            <div class="form-group">
+                <label>Aadhaar Number</label>
+                <input type="text" id="aadhaarNumber" inputmode="numeric" maxlength="14" placeholder="XXXX XXXX XXXX">
+            </div>
+            <div class="form-group">
+                <label>Aadhaar Document (PDF / JPG / PNG, max 5 MB)</label>
+                <input type="file" id="aadhaarFile" accept=".pdf,.jpg,.jpeg,.png">
+            </div>
+            <button class="action-btn" id="sendOtpBtn" onclick="startKYC()">Upload &amp; Send OTP</button>
         </div>
-        <div class="form-group">
-            <label>Document Number</label>
-            <input type="text" id="docNumber" placeholder="e.g. A12345678 (End in 999 to test failure)">
+
+        <div id="step-otp" style="display: none;">
+            <p style="font-size: 13px; color: var(--text-muted);">An OTP was sent to the mobile number linked with this Aadhaar.</p>
+            <div class="form-group">
+                <label>Enter 6-digit OTP</label>
+                <input type="text" id="otp" inputmode="numeric" maxlength="6" placeholder="••••••" autocomplete="one-time-code">
+            </div>
+            <button class="action-btn" id="verifyBtn" onclick="submitOTP()">Verify</button>
+            <button class="action-btn" style="background:#64748b" onclick="resetKYC()">Start Over</button>
         </div>
-        <div class="form-group">
-            <label>Image URL</label>
-            <input type="text" id="imgUrl" value="https://storage.example.com/docs/sample.jpg">
-        </div>
-        <button class="action-btn" onclick="triggerKYC()">Upload & Verify Document</button>
 
         <div class="section-divider">
             <label style="font-weight: 700;">Live Execution Status</label>
@@ -356,37 +365,105 @@
     function handleLogout() {
         localStorage.removeItem('access_token');
         accessToken = "";
+        resetKYC();
         checkAuthState();
     }
 
-    async function triggerKYC() {
-        const document_type = document.getElementById("docType").value;
-        const document_number = document.getElementById("docNumber").value;
-        const image_url = document.getElementById("imgUrl").value;
-        const statusBox = document.getElementById("status-box");
+    let kycTaskId = null;
 
-        statusBox.innerText = "Queueing verification task...";
+    function formatErrors(data) {
+        if (data.detail) return data.detail;
+        return Object.entries(data).map(([k, v]) => `${k}: ${[].concat(v).join(' ')}`).join('\n');
+    }
 
+    async function authedFetch(url, options) {
+        const response = await fetch(url, {
+            ...options,
+            headers: { ...(options.headers || {}), 'Authorization': `Bearer ${accessToken}` }
+        });
+        if (response.status === 401) { handleLogout(); throw new Error('Session expired. Please sign in again.'); }
+        return response;
+    }
+
+    function resetKYC() {
+        kycTaskId = null;
+        document.getElementById('step-upload').style.display = 'block';
+        document.getElementById('step-otp').style.display = 'none';
+        document.getElementById('otp').value = '';
+        document.getElementById('status-box').innerText = 'Awaiting submission...';
+    }
+
+    async function startKYC() {
+        const statusBox = document.getElementById('status-box');
+        const file = document.getElementById('aadhaarFile').files[0];
+        if (!file) { statusBox.innerText = 'Please choose the Aadhaar document file.'; return; }
+
+        const form = new FormData();
+        form.append('full_name', document.getElementById('fullName').value.trim());
+        form.append('aadhaar_number', document.getElementById('aadhaarNumber').value.trim());
+        form.append('document', file);
+
+        const btn = document.getElementById('sendOtpBtn');
+        btn.disabled = true;
+        statusBox.innerText = 'Uploading document and requesting OTP from UIDAI...';
         try {
-            const response = await fetch('/api/kyc/verify/', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${accessToken}`
-                },
-                body: JSON.stringify({ document_type, document_number, image_url })
-            });
-
+            const response = await authedFetch('/api/kyc/aadhaar/start/', { method: 'POST', body: form });
             const data = await response.json();
             if (response.ok) {
-                statusBox.innerText = `Task queued! Task ID: ${data.task_id}\nPolling status...`;
-                pollTaskStatus(data.task_id);
+                kycTaskId = data.task_id;
+                statusBox.innerText = `${data.message}\nTask ID: ${data.task_id}`;
+                document.getElementById('step-upload').style.display = 'none';
+                document.getElementById('step-otp').style.display = 'block';
             } else {
-                statusBox.innerText = "Error: " + JSON.stringify(data);
+                statusBox.innerText = 'Error:\n' + formatErrors(data);
             }
         } catch (err) {
-            statusBox.innerText = "Connection error while triggering KYC.";
+            statusBox.innerText = err.message || 'Connection error.';
+        } finally {
+            btn.disabled = false;
         }
+    }
+
+    async function submitOTP() {
+        const statusBox = document.getElementById('status-box');
+        const btn = document.getElementById('verifyBtn');
+        btn.disabled = true;
+        try {
+            const response = await authedFetch('/api/kyc/aadhaar/verify-otp/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ task_id: kycTaskId, otp: document.getElementById('otp').value.trim() })
+            });
+            const data = await response.json();
+            if (response.ok) {
+                statusBox.innerText = 'Verifying with UIDAI...';
+                pollTaskStatus(kycTaskId);
+            } else {
+                statusBox.innerText = 'Error:\n' + formatErrors(data);
+            }
+        } catch (err) {
+            statusBox.innerText = err.message || 'Connection error.';
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    function renderResult(task) {
+        const r = task.result_data;
+        if (!r) return `Task ID: ${task.id}\nStatus: ${task.status}...`;
+        const lines = [
+            r.verified ? '✅ VERIFIED' : '❌ NOT VERIFIED',
+            r.reason ? `Reason: ${r.reason}` : null,
+            `Aadhaar: XXXX XXXX ${r.aadhaar_last4}`,
+            `Submitted name: ${r.submitted_name}`,
+            r.official_name ? `UIDAI name: ${r.official_name} (match ${Math.round(r.name_match_score * 100)}%)` : null,
+            r.dob ? `DOB: ${r.dob}` : null,
+            r.gender ? `Gender: ${r.gender}` : null,
+            r.state ? `State: ${r.state}` : null,
+            `Provider: ${r.provider}`,
+            `Checked at: ${r.processed_at}`,
+        ];
+        return lines.filter(Boolean).join('\n');
     }
 
     function pollTaskStatus(taskId) {
@@ -400,10 +477,12 @@
                 
                 if (response.ok && data.tasks && data.tasks.length > 0) {
                     const task = data.tasks[0];
-                    statusBox.innerText = `Task ID: ${task.id}\nStatus: ${task.status}\n\nResult Data:\n${JSON.stringify(task.result_data, null, 2)}`;
+                    statusBox.innerText = renderResult(task);
 
-                    if (task.status === "Completed" || task.status === "Failed") {
+                    if (task.status === "Completed") {
                         clearInterval(interval);
+                        document.getElementById('step-otp').style.display = 'none';
+                        document.getElementById('step-upload').style.display = 'block';
                     }
                 }
             } catch (err) {
